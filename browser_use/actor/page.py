@@ -157,6 +157,11 @@ class Page:
 			except (TypeError, ValueError):
 				return str(value)
 
+	async def get_page_source(self) -> str:
+		print('get_current_page_source')
+		source = await self.evaluate("() => document.documentElement.outerHTML")
+		return source
+
 	def _fix_javascript_string(self, js_code: str) -> str:
 		"""Fix common JavaScript string parsing issues when written as Python string."""
 

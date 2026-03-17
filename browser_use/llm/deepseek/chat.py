@@ -91,6 +91,9 @@ class ChatDeepSeek(BaseChatModel):
 		3. JSON Output (response_format)
 		4. Conversation prefix continuation (beta, prefix, stop)
 		"""
+		import logging
+
+		logger = logging.getLogger(__name__)
 		client = self._client()
 		ds_messages = DeepSeekMessageSerializer.serialize_messages(messages)
 		common: dict[str, Any] = {}
@@ -139,13 +142,14 @@ class ChatDeepSeek(BaseChatModel):
 				if output_format is not None and hasattr(output_format, 'model_json_schema'):
 					tool_name = output_format.__name__
 					schema = SchemaOptimizer.create_optimized_json_schema(output_format)
+					logger.debug(f'schema: {schema}')
 					schema.pop('title', None)
 					call_tools = [
 						{
 							'type': 'function',
 							'function': {
 								'name': tool_name,
-								'description': f'Return a JSON object of type {tool_name}',
+								'description': f'Return a JSON object of type {tool_name}.',
 								'parameters': schema,
 							},
 						}
@@ -161,13 +165,17 @@ class ChatDeepSeek(BaseChatModel):
 				msg = resp.choices[0].message
 				if not msg.tool_calls:
 					raise ValueError('Expected tool_calls in response but got none')
+				
 				raw_args = msg.tool_calls[0].function.arguments
+				logger.debug(f'raw_args: {raw_args}')
 				if isinstance(raw_args, str):
 					parsed = json.loads(raw_args)
 				else:
 					parsed = raw_args
 				# --------- Fix: only use model_validate when output_format is not None ----------
 				if output_format is not None:
+					
+					logger.debug(f'parsed: {parsed}, \noutput_format: {output_format}')
 					return ChatInvokeCompletion(
 						completion=output_format.model_validate(parsed),
 						usage=None,

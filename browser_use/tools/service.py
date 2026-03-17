@@ -50,6 +50,8 @@ from browser_use.tools.views import (
 	StructuredOutputAction,
 	SwitchTabAction,
 	UploadFileAction,
+	GenerateParserAction,
+	ApplyParserAction,
 )
 from browser_use.utils import create_task_with_error_handling, sanitize_surrogates, time_execution_sync
 
@@ -1015,6 +1017,157 @@ You will be given a query and the markdown of a webpage that has been filtered t
 					error_msg = selection_data.get('error', f'Failed to select option: {params.text}')
 					return ActionResult(error=error_msg)
 
+		@self.registry.action(
+			"""LLM generates reusable HTML parser functions from example pages. Use when: dealing with complex page structures, need to extract the same fields repeatedly, or want to create maintainable parsing logic.""",
+			param_model=GenerateParserAction,
+		)
+		async def generate_parser(
+			params: GenerateParserAction,
+			browser_session: BrowserSession,
+			page_extraction_llm: BaseChatModel,
+			file_system: FileSystem,
+		):
+			# Constants
+			parser_name = params['parser_name'] if isinstance(params, dict) else params.parser_name
+			library = params['library'] if isinstance(params, dict) else params.library
+			filename = params['filename'] if isinstance(params, dict) else params.filename
+
+			# Extract clean markdown using the unified method
+			try:
+				page = await browser_session.must_get_current_page()
+
+				source = await page.get_page_source()
+			except Exception as e:
+				raise RuntimeError(f'Could not get page source: {type(e).__name__}')
+
+			system_prompt = f"""
+You are an expert at generating HTML parser functions for structured data extraction.
+
+<input>
+You will be given target fields with descriptions and HTML content from a webpage.
+</input>
+
+<instructions>
+- You MUST generate a working parser function using the specified library (beautifulsoup, parsel, or lxml)
+- Include proper error handling to manage missing elements or unexpected HTML structures
+- The function should return a json with all extracted fields, using None for missing values
+- Analyze the HTML structure to identify the most robust selectors for each field
+- Ensure the parser is reusable and can handle similar pages with the same structure
+
+<additional_rules>
+1. IMAGE EXTRACTION:
+   - Extract ALL Related images from the HTML and store their URLs in an "images" array
+   - Image URLs MUST include the full domain
+
+2. ATOMIC DATA PRINCIPLE:
+   - For data with units (price, etc.), store as object with "value" and "unit"
+   - Address data should be split into components: street, city, province, etc.
+   - Time data should be split into year, month, day, hour, minute and second components when possible
+   - Maintain the smallest meaningful data units
+
+3. BOOLEAN KEY-VALUE HANDLING:
+   - For boolean fields indicated by CSS classes (active, selected, disabled, etc.)
+   - Extract the text as key and determine value based on class presence
+   - Map common class names to boolean values (active → True, disabled → False)
+
+4. HIERARCHICAL STRUCTURE:
+   - Preserve the hierarchical relationships in the HTML
+   - For nested sections, create nested JSON objects
+   - Use section titles as keys and section content as values
+   - Handle multi-level nesting appropriately
+
+5. DATA VALIDATION:
+   - Validate extracted data types
+   - Handle missing or malformed data gracefully
+   - Remove empty strings and meaningless values
+</additional_rules>
+</instructions>
+
+<output>
+- Output ONLY the complete Python parser function code
+- Include necessary imports and function definition
+- The function should take HTML content as input and return a json
+- Add comments to explain complex selection logic
+- Do not include any explanatory text outside the code
+</output>
+
+<source>
+{source}
+</source>
+""".strip()
+
+			# Sanitize surrogates from content to prevent UTF-8 encoding errors
+
+			prompt = f'<parser_name>\n{parser_name}\n</parser_name>\n\n<library>\n{library}\n</library>'
+
+			try:
+				response = await asyncio.wait_for(
+					page_extraction_llm.ainvoke([SystemMessage(content=system_prompt), UserMessage(content=prompt)]),
+					timeout=120.0,
+				)
+				code = response.completion.replace('```python', '').replace('```', '')
+				logger.info(f'filename: {filename}')
+				write_result = await file_system.write_file(filename, code)
+				logger.info(f'Save to file: {write_result}')
+				memory = f'Parser code in {filename} and once in <read_state>.'
+				include_extracted_content_only_once = True
+
+				logger.info(f'📄 {memory}')
+				return ActionResult(
+					data=write_result,
+					include_extracted_content_only_once=include_extracted_content_only_once,
+					long_term_memory=memory,
+				)
+			except Exception as e:
+				logger.debug(f'Error generating parser: {e}')
+				raise RuntimeError(str(e))
+		
+		@self.registry.action(
+			"""LLM applies pre-generated parser functions to extract structured data from HTML. Use when: you have existing parser code, need consistent extraction across multiple pages, or want efficient batch processing.""",
+			param_model=ApplyParserAction,
+		)
+		async def apply_parser(
+			params: ApplyParserAction,
+			browser_session: BrowserSession,
+			page_extraction_llm: BaseChatModel,
+			file_system: FileSystem,
+		):
+			parser_code = params['parser_code'] if isinstance(params, dict) else params.parser_code
+			function_name = params['function_name'] if isinstance(params, dict) else params.function_name
+
+			# Extract clean markdown using the unified method
+			try:
+				page = await browser_session.must_get_current_page()
+
+				source = await page.get_page_source()
+			except Exception as e:
+				raise RuntimeError(f'Could not get page source: {type(e).__name__}')
+
+			try:
+				local_namespace = {}
+
+				# Execute the parser code to define the function
+				exec(parser_code, globals(), local_namespace)
+
+				# Get the parser function
+				parser_func = local_namespace.get(function_name)
+				if not parser_func:
+					raise RuntimeError(f'Parser function "{function_name}" not found in the provided code')
+				
+				# Call the parser function with HTML content
+				result = parser_func(source)
+
+				current_url = await browser_session.get_current_page_url()
+				
+				await file_system.write_file('test.json', result)
+
+				logger.info(f'📄 Apply parser to {current_url} successfully.')
+				return ActionResult(
+					data=f'Apply parser to {current_url} successfully.'
+				)
+			except Exception as e:
+				logger.debug(f'Error extracting content: {e}')
+				raise RuntimeError(str(e))
 		# File System Actions
 
 		@self.registry.action(

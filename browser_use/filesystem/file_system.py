@@ -205,6 +205,13 @@ class DocxFile(BaseFile):
 		with ThreadPoolExecutor() as executor:
 			await asyncio.get_event_loop().run_in_executor(executor, lambda: self.sync_to_disk_sync(path))
 
+class PythonFile(BaseFile):
+	"""Python file implementation"""
+
+	@property
+	def extension(self) -> str:
+		return 'py'
+
 
 class FileSystemState(BaseModel):
 	"""Serializable state of the file system"""
@@ -237,6 +244,7 @@ class FileSystem:
 			'csv': CsvFile,
 			'pdf': PdfFile,
 			'docx': DocxFile,
+			'py': PythonFile,
 		}
 
 		self.files = {}
