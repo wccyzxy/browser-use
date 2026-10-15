@@ -280,7 +280,7 @@ async def navigate_and_get_source_fast(request: NavigateAndGetSourceFastRequest)
 		session_id = await session_manager.get_or_create_session(task_id=request.task_id, preview_mode=request.preview_mode)
 
 		result = await browser_service.navigate_and_get_page_source_fast(
-			session_id=session_id, task=request.task, url=request.url
+			session_id=session_id, task=request.task, url=request.url, wait_seconds=request.wait_seconds
 		)
 
 		if result.get('success'):
@@ -337,6 +337,7 @@ async def batch_navigate_and_get_source(request: BatchNavigateAndGetSourceReques
 			tasks=tasks_data,
 			preview_mode=request.preview_mode,
 			max_concurrent=request.max_concurrent,
+			wait_seconds=request.wait_seconds,
 		)
 
 		if result.get('success'):

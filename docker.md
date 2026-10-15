@@ -23,6 +23,14 @@ docker run -d \
   -p 8002:8001 \
   -v $(pwd)/data:/data \
   browser-use-service:latest
+
+docker run -d \
+  --name browser-use-service \
+  -p 8002:8001 \
+  -v $(pwd)/data:/data \
+  -e "HTTP_PROXY=http://172.30.240.1:10808" \
+  -e "HTTPS_PROXY=http://172.30.240.1:10808" \
+  browser-use-service:latest
 ```
 
 ### 方案 2: 完整配置（推荐）

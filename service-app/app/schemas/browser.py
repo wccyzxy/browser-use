@@ -190,6 +190,7 @@ class NavigateAndGetSourceFastRequest(BaseModel):
 	url: str = Field(..., description='目标 URL（可选，task 中可能已包含）')
 	preview_mode: bool = Field(False, description='是否为预览模式，预览模式下不会自动清理')
 	use_cache: bool = Field(True, description='是否使用缓存')
+	wait_seconds: Optional[int] = Field(None, ge=1, description='页面加载等待时间（秒），默认使用 PAGE_LOAD_WAIT_TIME 环境变量')
 
 
 class NavigateAndGetSourceFastResponse(BaseModel):
@@ -222,6 +223,7 @@ class BatchNavigateAndGetSourceRequest(BaseModel):
 	tasks: List[BatchTaskItem] = Field(..., description='任务列表，最多4个')
 	preview_mode: bool = Field(False, description='是否为预览模式')
 	max_concurrent: int = Field(4, ge=1, le=4, description='最大并发数，1-4')
+	wait_seconds: Optional[int] = Field(None, ge=1, description='页面加载等待时间（秒），默认使用 PAGE_LOAD_WAIT_TIME 环境变量')
 
 
 class BatchTaskResult(BaseModel):
